@@ -1381,6 +1381,7 @@ body[data-current-view="map"] .map-workbench {
   color: var(--on-surface-variant);
   background: rgba(224, 227, 229, 0.5);
 }
+[hidden] { display: none !important; }
 .data-source-note[hidden] { display: none; }
 .data-source-note.is-test { color: #92400e; background: #fef3c7; }
 .data-source-note.is-error { color: var(--error); background: var(--error-container); }

@@ -17,6 +17,15 @@ export function dashboardUrl(source = dataSource()) {
   return source === "dev" ? `${url}?include_test=true` : url;
 }
 
+// Every published reading for one node as CSV (the API picks the first node
+// with data when nodeId is not given). Test data only on the dev source.
+export function historyCsvUrl(source = dataSource(), nodeId = null) {
+  const params = new URLSearchParams({ format: "csv" });
+  if (nodeId) params.set("node_id", nodeId);
+  if (source === "dev") params.set("include_test", "true");
+  return `${API_ROOTS[source]}/history?${params.toString()}`;
+}
+
 export async function fetchDashboard(source = dataSource(), fetchImpl = globalThis.fetch) {
   const response = await fetchImpl(dashboardUrl(source), {
     headers: { Accept: "application/json" },

@@ -6,7 +6,7 @@ import {
   qualityControlReading,
 } from "../assets/src/dashboard-model.js";
 import { siteRegistry } from "../assets/src/data.js";
-import { dashboardUrl, dataSource, fetchDashboard } from "../assets/src/live-data.js";
+import { dashboardUrl, dataSource, fetchDashboard, historyCsvUrl } from "../assets/src/live-data.js";
 
 // Shape of GET /api/v1/dashboard
 function liveBody(nodes) {
@@ -112,6 +112,12 @@ test("dashboard reads production by default and the test database with ?source=d
   assert.equal(dataSource("?source=dev"), "dev");
   assert.equal(dashboardUrl("live"), "/cam/api/v1/dashboard");
   assert.equal(dashboardUrl("dev"), "/cam/dev/api/v1/dashboard?include_test=true");
+});
+
+test("dataset download reads the same database as the dashboard", () => {
+  assert.equal(historyCsvUrl("live", "node-01"), "/cam/api/v1/history?format=csv&node_id=node-01");
+  assert.equal(historyCsvUrl("live"), "/cam/api/v1/history?format=csv");
+  assert.equal(historyCsvUrl("dev", "node-01"), "/cam/dev/api/v1/history?format=csv&node_id=node-01&include_test=true");
 });
 
 test("fetchDashboard rejects error responses and unexpected bodies", async () => {

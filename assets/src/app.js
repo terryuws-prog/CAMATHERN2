@@ -1,6 +1,6 @@
 import { createDashboardSnapshot } from "./dashboard-model.js?v=20261106";
-import { translate } from "./i18n.js?v=20261106";
-import { REFRESH_INTERVAL_MS, dataSource, fetchDashboard } from "./live-data.js?v=20261106";
+import { translate } from "./i18n.js?v=20261208";
+import { REFRESH_INTERVAL_MS, dataSource, fetchDashboard, historyCsvUrl } from "./live-data.js?v=20261208";
 import { startWaterFlow } from "./water-flow.js?v=20261106";
 
 const state = {
@@ -173,6 +173,12 @@ function historyLink(site) {
   return `./history.html?node=${encodeURIComponent(site.deviceId)}${source}`;
 }
 
+// No node has a flow sensor yet (flow is sent as a placeholder and comes back
+// null), so flow is hidden until one sends a real value.
+function hasFlow() {
+  return state.snapshot.sites.some((site) => isNumber(site.samples.flow));
+}
+
 function selectedSites() {
   if (state.catchment === "all") return state.snapshot.sites;
   return state.snapshot.sites.filter((site) => site.catchment === state.catchment);
@@ -257,12 +263,14 @@ function renderSourceNote() {
 
 function renderSummary() {
   const sites = selectedSites();
+  const flow = hasFlow();
   const kpis = [
-    { key: "flow", icon: "water_drop", label: t("kpi.flowRate"), unit: t("unit.flow"), glowClass: "glow-teal", sparkClass: "spark-teal" },
+    flow && { key: "flow", icon: "water_drop", label: t("kpi.flowRate"), unit: t("unit.flow"), glowClass: "glow-teal", sparkClass: "spark-teal" },
     { key: "ph", icon: "science", label: t("kpi.phLevel"), unit: "", glowClass: "glow-teal", sparkClass: "spark-gray" },
     { key: "dissolvedOxygen", icon: "air", label: t("kpi.dissolvedO2"), unit: t("unit.do"), glowClass: "glow-red", sparkClass: "spark-red" },
     { key: "temperature", icon: "thermostat", label: t("kpi.temperature"), unit: t("unit.temp"), glowClass: "glow-teal", sparkClass: "spark-teal" },
-  ];
+    !flow && { key: "conductivity", icon: "bolt", label: t("kpi.conductivity"), unit: t("unit.ec"), glowClass: "glow-teal", sparkClass: "spark-gray" },
+  ].filter(Boolean);
   const cards = kpis.map((kpi) => {
     const series = hourlySeries(sites, kpi.key);
     const trend = trendOf(series);
@@ -377,15 +385,11 @@ function renderStationDrawer() {
       <h2>${siteName(site)}</h2>
       <p>${localText(site, "deployment")}</p>
       <div class="drawer-metrics">
-        <span><b>${metricValue(site, "flow")}</b> ${t("unit.flow")}</span>
+        ${hasFlow()
+          ? `<span><b>${metricValue(site, "flow")}</b> ${t("unit.flow")}</span>`
+          : `<span><b>${metricValue(site, "temperature")}</b> ${t("unit.temp")}</span>`}
         <span><b>${metricValue(site, "ph")}</b> pH</span>
         <span><b>${metricValue(site, "dissolvedOxygen")}</b> ${t("unit.do")}</span>
-      </div>
-      <div class="drawer-trend">
-        <span class="drawer-trend-label">${t("map.trendLabel")}</span>
-        <svg preserveAspectRatio="none" viewBox="0 0 100 40">
-          <path d="M0,40 L0,30 C20,30 30,20 50,25 C70,30 80,10 100,5 L100,40 Z" fill="rgba(13,148,136,0.1)" stroke="var(--secondary)" stroke-width="2" vector-effect="non-scaling-stroke"/>
-        </svg>
       </div>
       <a class="drawer-detail" href="${historyLink(site)}">${t("label.details")}</a>
     </div>
@@ -396,9 +400,11 @@ function renderReadings() {
   const target = document.querySelector("[data-readings]");
   if (!target) return;
 
+  const flow = hasFlow();
+  document.querySelector("[data-flow-col]")?.toggleAttribute("hidden", !flow);
   const sites = selectedSites();
   if (!sites.length) {
-    target.innerHTML = statusRow(9);
+    target.innerHTML = statusRow(flow ? 9 : 8);
     return;
   }
 
@@ -414,7 +420,7 @@ function renderReadings() {
           ${site.qc.valid ? t("label.valid") : t("label.invalid")}
         </span>
       </td>
-      <td>${metricWithUnit(site, "flow", "unit.flow")}</td>
+      ${flow ? `<td>${metricWithUnit(site, "flow", "unit.flow")}</td>` : ""}
       <td>${metricWithUnit(site, "dissolvedOxygen", "unit.do")}</td>
       <td>${metricWithUnit(site, "conductivity", "unit.ec")}</td>
       <td>${metricValue(site, "ph")}</td>
@@ -476,10 +482,18 @@ function renderSideMetrics() {
   const flowTrend = document.querySelector("[data-flow-trend]");
   const phTrend = document.querySelector("[data-ph-trend]");
 
+  const avgTemp = document.querySelector("[data-avg-temp]");
+  const tempTrend = document.querySelector("[data-temp-trend]");
+  const flow = hasFlow();
+  document.querySelector("[data-flow-card]")?.toggleAttribute("hidden", !flow);
+  document.querySelector("[data-temp-card]")?.toggleAttribute("hidden", flow);
+
   if (avgFlow) avgFlow.textContent = formatNumber(average(sites, "flow"));
   if (avgPh) avgPh.textContent = formatNumber(average(sites, "ph"));
+  if (avgTemp) avgTemp.textContent = formatNumber(average(sites, "temperature"));
   if (flowTrend) setSideTrend(flowTrend, trendOf(hourlySeries(sites, "flow")));
   if (phTrend) setSideTrend(phTrend, trendOf(hourlySeries(sites, "ph")));
+  if (tempTrend) setSideTrend(tempTrend, trendOf(hourlySeries(sites, "temperature")));
 }
 
 function setSideTrend(node, trend) {
@@ -532,7 +546,8 @@ function renderStandards() {
   const target = document.querySelector("[data-standards]");
   if (!target) return;
 
-  target.innerHTML = Object.entries(state.snapshot.standards).map(([key, standard]) => {
+  const flow = hasFlow();
+  target.innerHTML = Object.entries(state.snapshot.standards).filter(([key]) => flow || key !== "flow").map(([key, standard]) => {
     const label = state.language === "cy" ? standard.labelCy : standard.label;
     const manual = key === "phosphateManual" ? `<small>${t("label.manual")}</small>` : "";
     return `
@@ -584,6 +599,23 @@ document.querySelectorAll("[data-view-tab]").forEach((tab) => {
   tab.addEventListener("click", () => {
     state.view = tab.dataset.viewTab;
     render();
+  });
+});
+
+// One node: download its CSV straight away. Several: the history page, where
+// the node is picked. Works before the dashboard data has loaded too.
+document.querySelectorAll("[data-download-csv]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const sites = selectedSites();
+    window.location.href = sites.length > 1 ? historyLink(sites[0]) : historyCsvUrl(state.source, sites[0]?.deviceId);
+  });
+});
+
+document.querySelectorAll("[data-goto-view]").forEach((button) => {
+  button.addEventListener("click", () => {
+    state.view = button.dataset.gotoView;
+    render();
+    window.scrollTo({ top: 0, behavior: "smooth" });
   });
 });
 

@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@300,0..1&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="./src/styles.css?v=20261106" />
+    <link rel="stylesheet" href="./src/styles.css?v=20261208" />
   </head>
   <body>
     <canvas id="flow-canvas" aria-hidden="true"></canvas>
@@ -53,7 +53,7 @@
           </div>
         </section>
 
-        <div class="side-footer">
+        <div class="side-footer" hidden>
           <button class="btn-export" type="button">
             <span class="material-symbols-outlined" style="font-size:18px">download</span>
             <span data-i18n="shell.export">Export Report</span>
@@ -81,7 +81,7 @@
               <span class="material-symbols-outlined">language</span>
               <span data-lang-current>CY</span>
             </button>
-            <button class="icon-btn" type="button" aria-label="Notifications">
+            <button class="icon-btn" type="button" aria-label="Notifications" hidden>
               <span class="material-symbols-outlined">notifications</span>
               <i class="notif-dot"></i>
             </button>
@@ -112,7 +112,7 @@
                     <p class="eyebrow" data-i18n="overview.qcEyebrow">Quality control</p>
                     <h2 data-i18n="overview.qcTitle">Recent QC Status</h2>
                   </div>
-                  <button class="ghost-btn" type="button"><span data-i18n="overview.viewAll">View All</span> <span class="material-symbols-outlined" style="font-size:18px">arrow_forward</span></button>
+                  <button class="ghost-btn" type="button" data-goto-view="sites"><span data-i18n="overview.viewAll">View All</span> <span class="material-symbols-outlined" style="font-size:18px">arrow_forward</span></button>
                 </div>
                 <div class="table-wrap">
                   <table class="data-table">
@@ -136,22 +136,22 @@
                     <h2 data-i18n="overview.actionsTitle">Quick Actions</h2>
                   </div>
                 </div>
-                <button class="quick-action" type="button">
+                <button class="quick-action" type="button" data-download-csv>
                   <div class="qa-icon"><span class="material-symbols-outlined">download</span></div>
                   <span data-i18n="overview.download">Download Latest Dataset</span>
                   <span class="material-symbols-outlined qa-arrow">arrow_forward_ios</span>
                 </button>
-                <button class="quick-action" type="button">
+                <button class="quick-action" type="button" hidden>
                   <div class="qa-icon"><span class="material-symbols-outlined">list_alt</span></div>
                   <span data-i18n="overview.logs">View System Logs</span>
                   <span class="material-symbols-outlined qa-arrow">arrow_forward_ios</span>
                 </button>
-                <button class="quick-action" type="button">
+                <button class="quick-action" type="button" hidden>
                   <div class="qa-icon"><span class="material-symbols-outlined">build</span></div>
                   <span data-i18n="overview.calibration">Calibration Records</span>
                   <span class="material-symbols-outlined qa-arrow">arrow_forward_ios</span>
                 </button>
-                <div class="tip-card">
+                <div class="tip-card" hidden>
                   <h4><span class="material-symbols-outlined" style="font-size:18px">info</span> <span data-i18n="overview.tipTitle">Did you know?</span></h4>
                   <p data-i18n="overview.tipBody">The Catchment Analysis module supports multi-variable overlay. Try comparing flow rate against pH levels in the Data tab.</p>
                 </div>
@@ -166,19 +166,19 @@
               <aside class="map-layers glass-panel">
                 <div class="map-panel-title">
                   <span data-i18n="map.layers">Map Layers</span>
-                  <span class="material-symbols-outlined" style="font-size:20px;cursor:pointer">tune</span>
+                  <span class="material-symbols-outlined" style="font-size:20px;cursor:pointer" hidden>tune</span>
                 </div>
-                <label class="layer-row">
+                <label class="layer-row" hidden>
                   <input type="checkbox" checked />
                   <span class="material-symbols-outlined text-teal" style="font-size:20px">water_drop</span>
                   <span data-i18n="map.liveSensors">Live Sensors</span>
                 </label>
-                <label class="layer-row">
+                <label class="layer-row" hidden>
                   <input type="checkbox" checked />
                   <span class="material-symbols-outlined" style="font-size:20px">map</span>
                   <span data-i18n="map.catchmentBounds">Catchment Bounds</span>
                 </label>
-                <label class="layer-row">
+                <label class="layer-row" hidden>
                   <input type="checkbox" />
                   <span class="material-symbols-outlined" style="font-size:20px">terrain</span>
                   <span data-i18n="map.accessConstraints">Access Constraints</span>
@@ -190,7 +190,7 @@
                 </div>
               </aside>
               <aside class="station-drawer glass-panel" data-station-drawer></aside>
-              <div class="map-tools" aria-label="Map tools">
+              <div class="map-tools" aria-label="Map tools" hidden>
                 <button type="button" aria-label="Zoom in"><span class="material-symbols-outlined">add</span></button>
                 <button type="button" aria-label="Zoom out"><span class="material-symbols-outlined">remove</span></button>
                 <button type="button" aria-label="Recenter"><span class="material-symbols-outlined">my_location</span></button>
@@ -206,7 +206,7 @@
                   <p class="eyebrow" data-i18n="sites.eyebrow">Deployment registry</p>
                   <h2 class="section-title" data-i18n="sites.title">Sensor Registry</h2>
                 </div>
-                <div class="registry-actions">
+                <div class="registry-actions" hidden>
                   <button class="ghost-btn" type="button"><span class="material-symbols-outlined" style="font-size:18px">tune</span> <span data-i18n="sites.filter">Filter</span></button>
                   <button class="primary-btn" type="button"><span class="material-symbols-outlined" style="font-size:18px">add</span> <span data-i18n="sites.register">Register Device</span></button>
                 </div>
@@ -214,7 +214,7 @@
               <article class="card registry-card">
                 <div class="registry-toolbar">
                   <span data-registry-count>Showing 10 entries</span>
-                  <div class="search-field">
+                  <div class="search-field" hidden>
                     <span class="material-symbols-outlined" style="font-size:18px">search</span>
                     <input type="search" data-i18n-placeholder="sites.search" placeholder="Search registry..." />
                   </div>
@@ -241,7 +241,7 @@
           <!-- VIEW: DATA -->
           <section class="view" data-view="data">
             <section class="analysis-workspace">
-              <div class="filter-bar glass-panel">
+              <div class="filter-bar glass-panel" hidden>
                 <label class="filter-field">
                   <span data-i18n="filter.parameter">Parameter</span>
                   <select class="select-field">
@@ -277,12 +277,19 @@
                 </article>
 
                 <aside class="side-metrics">
-                  <article class="card metric-side-card">
+                  <article class="card metric-side-card" data-flow-card hidden>
                     <div class="metric-side-icon bg-teal"><span class="material-symbols-outlined">water_drop</span></div>
                     <h4 data-i18n="analysis.avgFlow">Average Flow Rate</h4>
                     <div class="metric-side-value" data-avg-flow>—</div>
                     <span class="metric-side-unit">m³/s</span>
                     <div class="metric-side-trend trend-up" data-flow-trend>—</div>
+                  </article>
+                  <article class="card metric-side-card" data-temp-card>
+                    <div class="metric-side-icon bg-teal"><span class="material-symbols-outlined">thermostat</span></div>
+                    <h4 data-i18n="analysis.avgTemp">Average Temperature</h4>
+                    <div class="metric-side-value" data-avg-temp>—</div>
+                    <span class="metric-side-unit">°C</span>
+                    <div class="metric-side-trend trend-stable" data-temp-trend></div>
                   </article>
                   <article class="card metric-side-card">
                     <div class="metric-side-icon bg-blue"><span class="material-symbols-outlined">science</span></div>
@@ -299,7 +306,7 @@
                       <p class="eyebrow" data-i18n="readings.eyebrow">Twice daily uploads</p>
                       <h2 data-i18n="readings.title">Latest sensor readings</h2>
                     </div>
-                    <button class="ghost-btn" type="button"><span class="material-symbols-outlined" style="font-size:18px">download</span> <span data-i18n="shell.exportCSV">Export CSV</span></button>
+                    <button class="ghost-btn" type="button" data-download-csv><span class="material-symbols-outlined" style="font-size:18px">download</span> <span data-i18n="shell.exportCSV">Export CSV</span></button>
                   </div>
                   <div class="table-wrap">
                     <table class="data-table">
@@ -307,7 +314,7 @@
                         <tr>
                           <th data-i18n="table.site">Site</th>
                           <th data-i18n="table.qc">QC</th>
-                          <th data-i18n="table.flow">Flow</th>
+                          <th data-i18n="table.flow" data-flow-col hidden>Flow</th>
                           <th data-i18n="table.do">DO</th>
                           <th data-i18n="table.ec">EC</th>
                           <th data-i18n="table.ph">pH</th>
@@ -337,6 +344,6 @@
       </div>
     </div>
 
-    <script type="module" src="./src/app.js?v=20261106"></script>
+    <script type="module" src="./src/app.js?v=20261208"></script>
   </body>
 </html>
