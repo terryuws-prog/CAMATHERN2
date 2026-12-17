@@ -22,6 +22,7 @@ from app import db, manage, reimport  # noqa: E402
 from app.main import app  # noqa: E402
 
 URL = "/api/v1/readings"
+PARTNER = "/api/v1/partner/history"
 
 
 def record(seq, boot=1, **overrides):
@@ -50,10 +51,18 @@ def new_device(node_id):
     return [ln.strip() for ln in out.getvalue().splitlines() if ln.strip().startswith("sk_")][0]
 
 
+def new_reader(reader_id, node_id):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        assert manage.main(["add-reader", reader_id, node_id]) == 0
+    key, = [word for word in out.getvalue().split() if word.startswith("ro_")]
+    return key
+
+
 @pytest.fixture(scope="module")
 def client():
     with psycopg.connect(db.conninfo(), autocommit=True) as conn:
-        conn.execute("DROP TABLE IF EXISTS rejected_records, readings, raw_batches, devices CASCADE")
+        conn.execute("DROP TABLE IF EXISTS read_keys, rejected_records, readings, raw_batches, devices CASCADE")
     with TestClient(app) as c:
         yield c
 
@@ -272,6 +281,75 @@ def test_history_endpoint(client, key):
     assert client.get("/api/v1/history?hours=0").status_code == 422
     assert client.get("/api/v1/history?format=xml").status_code == 422
     assert client.get("/api/v1/history").json()["nodeId"]                 # defaults to a node with data
+
+
+def test_partner_history_scope_and_formats(client):
+    import csv
+    from datetime import datetime, timedelta, timezone
+
+    node = "node-partner"
+    device = new_device(node)
+    reader = new_reader("partner", node)
+    headers = {"X-API-Key": reader}
+    for denied in ({}, {"X-API-Key": "ro_wrong"}, {"X-API-Key": device}):
+        assert client.get(PARTNER, headers=denied).status_code == 401
+    repeated = [("X-API-Key", reader), ("X-API-Key", reader)]
+    assert client.get(PARTNER, headers=repeated).status_code == 401
+    assert client.get(PARTNER, headers=headers).json()["readings"] == []
+    assert client.get(URL, headers=headers).status_code == 401
+    assert client.post(PARTNER, headers=headers).status_code == 405
+
+    now = datetime.now(timezone.utc)
+    batch = {"records": [
+        record(801, node_id=node, timestamp_utc=(now - timedelta(days=3)).isoformat()),
+        record(802, node_id=node, timestamp_utc=now.isoformat()),
+        record(803, node_id=node, timestamp_utc=now.isoformat(), test_mode=1),
+    ]}
+    assert post(client, reader, batch).status_code == 401
+    assert post(client, device, batch).json()["inserted"] == 3
+    other = new_device("node-other")
+    other_batch = {"records": [record(804, node_id="node-other", timestamp_utc=now.isoformat())]}
+    assert post(client, other, other_batch).json()["inserted"] == 1
+    for params in ({"node_id": "node-other"}, {"include_test": "true"}):
+        assert client.get(PARTNER, params=params, headers=headers).status_code == 403
+
+    response = client.get(PARTNER, headers=headers)
+    assert "no-store" in response.headers["cache-control"]
+    body = response.json()
+    assert body["nodeId"] == node and "uploads" not in body and "nodes" not in body
+    assert [r["sample_seq"] for r in body["readings"]] == [802, 801]
+    csv_resp = client.get(PARTNER, params={"format": "csv", "node_id": node, "hours": 48}, headers=headers)
+    assert "no-store" in csv_resp.headers["cache-control"]
+    assert csv_resp.headers["content-type"].startswith("text/csv")
+    assert [r["sample_seq"] for r in csv.DictReader(io.StringIO(csv_resp.text))] == ["802"]
+
+
+def test_reader_lifecycle(client, capsys):
+    node = "node-rotate"
+    device = new_device(node)
+    reader = new_reader("original", node)
+    headers = {"X-API-Key": reader}
+    digest = db.hash_key(reader)
+    assert query("SELECT api_key_hash FROM read_keys WHERE reader_id = 'original'") == [(digest,)]
+    assert manage.main(["add-reader", "original", node]) == 1
+    assert manage.main(["add-reader", "missing", "not-a-node"]) == 1
+    assert manage.main(["disable", node]) == 0
+    assert manage.main(["add-reader", "inactive", node]) == 1
+    assert client.get(PARTNER, headers=headers).status_code == 401
+    assert manage.main(["enable", node]) == 0
+    assert manage.main(["list-readers"]) == 0
+    output = capsys.readouterr()
+    assert "original" in output.out and node in output.out
+    assert "ro_" not in output.out + output.err and digest not in output.out + output.err
+
+    replacement = new_reader("replacement", node)
+    assert client.get(PARTNER, headers=headers).status_code == 200
+    assert manage.main(["revoke-reader", "original"]) == 0
+    assert client.get(PARTNER, headers=headers).status_code == 401
+    assert manage.main(["add-reader", "original", node]) == 1
+    assert manage.main(["revoke-reader", "original"]) == 1
+    assert client.get(PARTNER, headers={"X-API-Key": replacement}).status_code == 200
+    assert post(client, device, {"records": []}).status_code == 200
 
 
 def test_record_uuid_dedupe(client, key):

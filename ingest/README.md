@@ -9,6 +9,7 @@ behind the existing nginx proxy:
 | `https://rivermonitor.aber.ac.uk/cam/api/v1/readings` | `ingest-api` (production) | `sensors` |
 | `https://rivermonitor.aber.ac.uk/cam/dev/api/v1/readings` | `ingest-api-dev` (testing, `/cam/dev/docs` enabled) | `sensors_dev` |
 | `.../cam/api/v1/history` and `.../cam/dev/api/v1/history` (read-only, public, used by `/cam/history.html`; `format=csv` for a download) | `ingest-api`, `ingest-api-dev` | |
+| `.../cam/api/v1/partner/history` and `.../cam/dev/api/v1/partner/history` (requires a reader key) | `ingest-api`, `ingest-api-dev` | |
 | – (internal only) | `ingest-db` (Postgres 16, volume `ingest-pgdata`) | |
 
 `API.md` is the interface spec for the firmware.
@@ -46,11 +47,61 @@ for production keys. Dev and production keys are separate.
 
 Other commands: `list`, `rotate-key node-01`, `disable node-01`, `enable node-01`.
 
+## Give a partner read-only access
+
+The partner route requires its own key. Existing dashboard and history URLs
+remain public. Revocation stops access through the partner route only.
+
+After redeploying, open the **Console** of `ingest-api` for production or
+`ingest-api-dev` for testing. Check the active node ID with the first command.
+Use a unique reader name for each key.
+
+```sh
+python -m app.manage list
+python -m app.manage add-reader ccc node-01
+python -m app.manage list-readers
+```
+
+Save the `ro_` key when it appears. Only its SHA-256 hash is stored. Share it
+through a secure channel. Keep it out of URLs, logs, commits and browser code.
+The device upload key stays on the buoy. Neither key grants the other's privileges.
+
+Send one `X-API-Key` header with the reader key over HTTPS. For example, use
+`GET https://rivermonitor.aber.ac.uk/cam/api/v1/partner/history?hours=48`.
+Append `&format=csv` for CSV. The key selects the node automatically.
+
+* JSON includes `nodeId`, `readings` and `truncated`. Each reading uses the public
+  history field names and flags. The node directory and upload log are omitted.
+* Both formats return at most 5,000 non-test records, newest first.
+  Optional `hours` (1–8784) uses observation time. When polling, overlap time
+  windows and deduplicate by node and `record_uuid` where available. Late uploads
+  older than the window require a wider fetch.
+* Missing, invalid or revoked keys and disabled nodes return HTTP 401.
+  Requesting a different `node_id` or `include_test=true` returns HTTP 403.
+
+To check the running API from inside the container, use the following command.
+Paste the reader key at the hidden prompt. A successful response prints the
+status, node ID and reading count.
+
+```sh
+python -c 'import getpass, json, urllib.request as u
+q = u.Request("http://127.0.0.1:8000/api/v1/partner/history?hours=48",
+              headers={"X-API-Key": getpass.getpass("Reader key: ").strip()})
+with u.urlopen(q, timeout=10) as r:
+    data = json.load(r)
+    print(r.status, data["nodeId"], len(data["readings"]))'
+```
+
+To rotate, first issue a second key with a fresh name such as `ccc-v2`. Once
+the partner switches, run `python -m app.manage revoke-reader ccc` to retire
+the original key permanently. Reader names cannot be reused.
+
 ## Data
 
 | Table | Contents |
 |---|---|
 | `devices` | registered nodes, key hash, last seen |
+| `read_keys` | reader ID, assigned node, key hash, issue and revocation times |
 | `readings` | one row per record; de-duplicated on `node_id + record_uuid`, else `node_id + boot_count + sample_seq`, else `node_id + timestamp_utc` |
 | `raw_batches` | every request body exactly as received |
 | `rejected_records` | records that failed validation, with the reason |

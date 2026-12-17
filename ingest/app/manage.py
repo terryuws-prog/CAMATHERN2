@@ -1,4 +1,4 @@
-"""Device administration. Run inside the api container, e.g. from the
+"""Device and reader administration. Run inside the api container, e.g. from the
 Portainer container console:
 
     python -m app.manage add-device node-01 --name "River site A"
@@ -6,8 +6,12 @@ Portainer container console:
     python -m app.manage rotate-key node-01
     python -m app.manage disable node-01
     python -m app.manage enable node-01
+    python -m app.manage add-reader ccc node-01
+    python -m app.manage list-readers
+    python -m app.manage revoke-reader ccc
 """
 import argparse
+import re
 import secrets
 import sys
 
@@ -22,6 +26,12 @@ def new_key() -> str:
 
 def print_key(node_id: str, key: str) -> None:
     print(f"\nAPI key for {node_id} (shown once, only its hash is stored):\n\n    {key}\n")
+
+
+def reader_id(value: str) -> str:
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", value):
+        raise argparse.ArgumentTypeError("Use a short reader name such as ccc or ccc-v2.")
+    return value
 
 
 def main(argv=None) -> int:
@@ -40,12 +50,53 @@ def main(argv=None) -> int:
         p.add_argument("node_id")
 
     sub.add_parser("list", help="list registered nodes")
+    reader = sub.add_parser("add-reader", help="issue a read-only history key for one active node")
+    reader.add_argument("reader_id", type=reader_id)
+    reader.add_argument("node_id")
+    revoke = sub.add_parser("revoke-reader", help="permanently revoke one reader key")
+    revoke.add_argument("reader_id", type=reader_id)
+    sub.add_parser("list-readers", help="show reader names, nodes and status only")
     args = parser.parse_args(argv)
 
     db.wait_for_db(timeout_s=10)
     db.init_schema()
     with psycopg.connect(db.conninfo()) as conn:
-        if args.command == "add-device":
+        if args.command == "add-reader":
+            key = "ro_" + secrets.token_urlsafe(32)
+            cur = conn.execute(
+                "INSERT INTO read_keys (reader_id, node_id, api_key_hash) "
+                "SELECT %s, node_id, %s FROM devices WHERE node_id = %s AND active "
+                "ON CONFLICT (reader_id) DO NOTHING",
+                (args.reader_id, db.hash_key(key), args.node_id),
+            )
+            if cur.rowcount != 1:
+                print("Check the active node and use a new reader name. No key issued.", file=sys.stderr)
+                return 1
+            conn.commit()  # Only display a key once registration has succeeded.
+            print_key(f"read-only reader {args.reader_id} on {args.node_id}", key)
+
+        elif args.command == "revoke-reader":
+            cur = conn.execute(
+                "UPDATE read_keys SET revoked_at = now() WHERE reader_id = %s AND revoked_at IS NULL",
+                (args.reader_id,),
+            )
+            if cur.rowcount != 1:
+                print("Reader unknown or already revoked.", file=sys.stderr)
+                return 1
+            print(f"Revoked reader {args.reader_id}.")
+
+        elif args.command == "list-readers":
+            rows = conn.execute(
+                "SELECT k.reader_id, k.node_id, k.revoked_at, d.active "
+                "FROM read_keys k JOIN devices d USING (node_id) ORDER BY k.reader_id"
+            ).fetchall()
+            if not rows:
+                print("No readers registered yet.")
+            for name, node, revoked, active in rows:
+                state = "REVOKED" if revoked else ("active" if active else "NODE DISABLED")
+                print(f"{name:<20} {node:<16} {state}")
+
+        elif args.command == "add-device":
             key = new_key()
             try:
                 conn.execute(

@@ -34,6 +34,8 @@ ROOT_PATH = os.environ.get("ROOT_PATH", "").rstrip("/")
 
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False,
                               description="Per-device key issued with `python -m app.manage add-device`.")
+reader_key_header = APIKeyHeader(name="X-API-Key", scheme_name="ReaderKey", auto_error=False,
+                                description="Read-only key issued with `python -m app.manage add-reader`.")
 
 INSERT_READING = (
     f"INSERT INTO readings ({', '.join(COLUMNS)}) "
@@ -459,6 +461,22 @@ def history_data(node_id: Optional[str], hours: Optional[int], include_test: boo
         rows = cur.execute(HISTORY_READINGS_SQL, params).fetchall()
         uploads = cur.execute(HISTORY_UPLOADS_SQL, params).fetchall()
 
+    return {
+        "generatedAt": now_iso(),
+        "nodeId": node_id,
+        "name": match["name"],
+        "hours": hours,
+        "includeTest": include_test,
+        "truncated": len(rows) >= HISTORY_MAX_ROWS,
+        "nodes": nodes,
+        "readings": format_readings(rows),
+        "uploads": [{"batchId": u["id"], "receivedAt": iso(u["received_at"]), "records": u["record_count"],
+                     "inserted": u["inserted"], "duplicates": u["duplicates"], "rejected": u["rejected"]}
+                    for u in uploads],
+    }
+
+
+def format_readings(rows: list[dict]) -> list[dict]:
     readings = []
     for row in rows:
         item = {"observedAt": iso(row.pop("observed_at")),
@@ -468,19 +486,7 @@ def history_data(node_id: Optional[str], hours: Optional[int], include_test: boo
         if item["record_uuid"] is not None:
             item["record_uuid"] = str(item["record_uuid"])
         readings.append(item)
-    return {
-        "generatedAt": now_iso(),
-        "nodeId": node_id,
-        "name": match["name"],
-        "hours": hours,
-        "includeTest": include_test,
-        "truncated": len(readings) >= HISTORY_MAX_ROWS,
-        "nodes": nodes,
-        "readings": readings,
-        "uploads": [{"batchId": u["id"], "receivedAt": iso(u["received_at"]), "records": u["record_count"],
-                     "inserted": u["inserted"], "duplicates": u["duplicates"], "rejected": u["rejected"]}
-                    for u in uploads],
-    }
+    return readings
 
 
 def csv_cell(value: Any) -> Any:
@@ -500,6 +506,14 @@ def history_csv(data: dict) -> str:
     return out.getvalue()
 
 
+def csv_download(data: dict) -> Response:
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M")
+    filename = f"{data['nodeId'] or 'no-data'}-history-{stamp}.csv"
+    return Response(history_csv(data), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"',
+                             "Cache-Control": "no-store"})
+
+
 @app.get("/api/v1/history", summary="Every stored reading for one node (raw values and flags), newest first")
 async def history(node_id: Optional[str] = Query(None, description="Defaults to the first node with data"),
                   hours: Optional[int] = Query(None, ge=1, le=HISTORY_MAX_HOURS,
@@ -513,12 +527,46 @@ async def history(node_id: Optional[str] = Query(None, description="Defaults to 
     except UnknownNode:
         return error(404, "unknown_node", f"No active node '{node_id}' with readings.")
     if format == "csv":
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M")
-        filename = f"{data['nodeId'] or 'no-data'}-history-{stamp}.csv"
-        return Response(history_csv(data), media_type="text/csv; charset=utf-8",
-                        headers={"Content-Disposition": f'attachment; filename="{filename}"',
-                                 "Cache-Control": "no-store"})
+        return csv_download(data)
     return JSONResponse(data, headers={"Cache-Control": "public, max-age=30"})
+
+
+# ---------- authenticated history for a single node ----------
+
+@app.get("/api/v1/partner/history", summary="Non-test readings for the reader's assigned node",
+         responses={401: {"model": ErrorResponse, "description": "Missing or invalid reader key."},
+                    403: {"model": ErrorResponse, "description": "Requested data outside the reader's scope."}})
+def partner_history(request: Request,
+                    x_api_key: Optional[str] = Security(reader_key_header),
+                    node_id: Optional[str] = Query(None, description="Must match the assigned node if supplied"),
+                    hours: Optional[int] = Query(None, ge=1, le=HISTORY_MAX_HOURS),
+                    format: str = Query("json", pattern="^(json|csv)$"),
+                    include_test: bool = Query(False, description="Test data is never available to readers")):
+    """Send the reader key in X-API-Key. Returns up to 5000 readings, newest first.
+    No device directory or upload log is included."""
+    if not x_api_key or len(request.headers.getlist("x-api-key")) != 1:
+        return error(401, "invalid_reader_key", "Send one valid reader key in X-API-Key.")
+    with db.pool.connection() as conn, conn.cursor(row_factory=dict_row) as cur:
+        node = cur.execute(
+            "SELECT k.node_id, d.name FROM read_keys k JOIN devices d USING (node_id) "
+            "WHERE k.api_key_hash = %s AND k.revoked_at IS NULL AND d.active",
+            (db.hash_key(x_api_key),),
+        ).fetchone()
+        if node is None:
+            return error(401, "invalid_reader_key", "Reader key is invalid or inactive.")
+        if include_test or (node_id is not None and node_id != node["node_id"]):
+            return error(403, "reader_scope", "Only non-test readings for the assigned node are available.")
+        # Always bind the scope from the database, never from query parameters.
+        rows = cur.execute(HISTORY_READINGS_SQL, {
+            "node_id": node["node_id"], "include_test": False, "hours": hours, "limit": HISTORY_MAX_ROWS,
+        }).fetchall()
+
+    data = {"generatedAt": now_iso(), "nodeId": node["node_id"], "name": node["name"],
+            "hours": hours, "includeTest": False, "truncated": len(rows) >= HISTORY_MAX_ROWS,
+            "readings": format_readings(rows)}
+    if format == "csv":
+        return csv_download(data)
+    return JSONResponse(data, headers={"Cache-Control": "private, no-store"})
 
 
 @app.get("/healthz", include_in_schema=False)

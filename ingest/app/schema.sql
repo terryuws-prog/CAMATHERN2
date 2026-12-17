@@ -11,6 +11,15 @@ CREATE TABLE IF NOT EXISTS devices (
     notes         text
 );
 
+-- Reader credentials never enter devices, the source of upload permissions.
+CREATE TABLE IF NOT EXISTS read_keys (
+    reader_id     text PRIMARY KEY,
+    node_id       text NOT NULL REFERENCES devices (node_id),
+    api_key_hash  text NOT NULL UNIQUE,
+    created_at    timestamptz NOT NULL DEFAULT now(),
+    revoked_at    timestamptz
+);
+
 -- Every upload request, stored verbatim. Lets you re-process data if the
 -- field mapping ever turns out to be wrong.
 CREATE TABLE IF NOT EXISTS raw_batches (
